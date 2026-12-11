@@ -9,11 +9,12 @@ CreditPilot AI es una **demo simulada** para presentar en clase. Muestra cómo u
 ## ¿Qué hace la demo?
 
 1. **Inicio (`/`)**: presenta el problema, la solución, 3 beneficios y los botones *Try the demo* y *Dealer dashboard*.
-2. **Demo del chat (`/demo`)**: un chat con forma de celular que imita WhatsApp. El asistente pide los datos uno por uno (nombre, cédula, edad, tipo de trabajo, ingreso mensual en COP, producto, valor, cuota inicial y créditos activos) y valida cada respuesta antes de seguir. El botón **Fill with sample data** llena la conversación en segundos para la presentación.
+2. **Demo del chat (`/demo`)**: un chat con forma de celular que imita WhatsApp. El asistente pide los datos uno por uno (nombre, cédula, edad, tipo de trabajo, ingreso mensual en COP, producto, valor, cuota inicial y créditos activos) y valida cada respuesta antes de seguir. Si la persona tiene créditos activos, también pregunta cuántos son, cuánto paga al mes por ellos y si alguno está en mora. El botón **Fill with sample data** llena la conversación en segundos y va rotando 4 perfiles en este orden: aprobación probable (Valentina), perfil de riesgo (Juan Camilo), pensionada con electrodoméstico (Gloria) y un perfil que **no cumple los requisitos** (Carlos Andrés), útil para mostrar un rechazo.
 3. **Autorización de datos**: antes del análisis pide aceptar el tratamiento de datos y la consulta en centrales de riesgo (Ley 1581 de 2012 y Ley 1266 de 2008) con los botones *Accept* / *Decline*.
-4. **Análisis de IA (simulado)**: muestra la animación *AI analyzing profile...* y un ranking de 6 plataformas (Progreser, Galgo, Sistecrédito, Brilla, Banco de Bogotá, ADI) con su probabilidad de aprobación en barras.
-5. **Solicitud de una en una**: consulta plataforma por plataforma, empezando por la de mayor probabilidad (*Checking... → Rejected / Approved*), y se detiene en la primera aprobación. El resultado es aleatorio según la probabilidad. Al final muestra el tiempo total y explica por qué consultar de una en una protege el puntaje de crédito.
-6. **Panel del concesionario (`/dashboard`)**: tabla con 8 solicitudes de ejemplo más las creadas en la demo, tarjetas con aprobación promedio, tiempo promedio y número de solicitudes, y un botón para borrar los datos de la demo.
+4. **Requisitos básicos**: después de la animación de análisis revisa 5 reglas que aplican a las 6 plataformas. Si alguna falla, rechaza el crédito sin consultar a ninguna plataforma, explica el motivo en el chat y lo guarda en el panel.
+5. **Análisis de IA (simulado)**: muestra la animación *AI analyzing profile...* y un ranking de 6 plataformas (Progreser, Galgo, Sistecrédito, Brilla, Banco de Bogotá, ADI) con su probabilidad de aprobación en barras.
+6. **Solicitud de una en una**: consulta plataforma por plataforma, empezando por la de mayor probabilidad (*Checking... → Rejected / Approved*), y se detiene en la primera aprobación. El resultado es aleatorio según la probabilidad. Al final muestra el tiempo total y explica por qué consultar de una en una protege el puntaje de crédito.
+7. **Panel del concesionario (`/dashboard`)**: tabla con 8 solicitudes de ejemplo más las creadas en la demo, tarjetas con aprobación promedio, tiempo promedio y número de solicitudes, y un botón para borrar los datos de la demo.
 
 En pantallas grandes (video beam) la demo muestra además un panel lateral oscuro con un indicador de etapas (Datos → Autorización → Análisis IA → Solicitud), el perfil del cliente, el ranking y la solicitud en tamaño grande.
 
@@ -59,17 +60,31 @@ npm start
 
 No hace falta configurar variables de entorno.
 
+## Requisitos básicos (rechazo para todas las plataformas)
+
+Están en [`lib/rules.ts`](lib/rules.ts). Si el perfil no cumple alguno, el crédito se rechaza de inmediato y **no se envía ninguna solicitud**, así que el puntaje de crédito no se afecta:
+
+| Regla | Límite |
+|---|---|
+| Capacidad de pago: (cuota nueva + cuotas de créditos actuales) / ingreso | máximo 50% |
+| Cuota inicial / valor del producto | mínimo 10% para motos, 0% para electrodomésticos |
+| Edad | máximo 70 años |
+| Número de créditos activos | máximo 3 |
+| Créditos en mora | ninguno |
+
+Para hacer la demo más estricta o más flexible basta con cambiar los valores de `LIMITS`.
+
 ## Cómo se calcula la probabilidad
 
-La fórmula está en [`lib/scoring.ts`](lib/scoring.ts) y es simple a propósito:
+Si el perfil cumple los requisitos, la fórmula de [`lib/scoring.ts`](lib/scoring.ts) estima la probabilidad en cada plataforma. Es simple a propósito:
 
 1. **Cuota mensual estimada** con interés plano: `(valor − cuota inicial) × (1 + 1,9% × 24) / 24`.
 2. **Cinco factores** de 0 a 1:
-   - Cuota frente a ingreso: si la cuota es ≤ 15% del ingreso vale 1; si es ≥ 50% vale 0.
+   - Deudas frente a ingreso: (cuota nueva + cuotas de créditos actuales) / ingreso. Si es ≤ 15% vale 1; si es ≥ 50% vale 0.
    - Tipo de trabajo: empleado 1, pensionado 0,8, independiente 0,55.
    - Edad: 18–21 → 0,6; 22–60 → 1; 61–70 → 0,7; 71+ → 0,4.
    - Cuota inicial: 30% o más del valor vale 1.
-   - Créditos activos: sin créditos 1, con créditos 0,4.
+   - Créditos activos: ninguno 1; uno 0,7; dos 0,5; tres 0,3.
 3. **Cada plataforma** tiene sus propios pesos para esos factores, una preferencia por producto (moto o electrodoméstico) y una exigencia:
    `probabilidad = (5 + 90 × puntaje) × preferencia − exigencia`, limitada entre 3% y 97%.
 
@@ -96,6 +111,7 @@ components/
   AnalysisCards.tsx   Animación de análisis, barras de ranking y lista de solicitudes
 lib/
   translations.ts     Todos los textos en inglés y español
+  rules.ts            Requisitos básicos que rechazan en todas las plataformas
   scoring.ts          Fórmula de probabilidad y plataformas
   storage.ts          Solicitudes de ejemplo y guardado en localStorage
   format.ts           Formato de pesos (COP) y tiempos
