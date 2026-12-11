@@ -15,7 +15,21 @@ CreditPilot AI es una **demo simulada** para presentar en clase. Muestra cómo u
 5. **Solicitud de una en una**: consulta plataforma por plataforma, empezando por la de mayor probabilidad (*Checking... → Rejected / Approved*), y se detiene en la primera aprobación. El resultado es aleatorio según la probabilidad. Al final muestra el tiempo total y explica por qué consultar de una en una protege el puntaje de crédito.
 6. **Panel del concesionario (`/dashboard`)**: tabla con 8 solicitudes de ejemplo más las creadas en la demo, tarjetas con aprobación promedio, tiempo promedio y número de solicitudes, y un botón para borrar los datos de la demo.
 
-En pantallas grandes (video beam) la demo muestra además un panel lateral con el perfil del cliente, el ranking y la solicitud en tamaño grande.
+En pantallas grandes (video beam) la demo muestra además un panel lateral oscuro con un indicador de etapas (Datos → Autorización → Análisis IA → Solicitud), el perfil del cliente, el ranking y la solicitud en tamaño grande.
+
+También incluye una página de privacidad y términos (`/legal`) y una página 404 con la marca.
+
+## Diseño
+
+El diseño sigue la guía `landing-page-design` (elayadesign/ai-design-skills):
+
+- Inicio tipo landing: hero oscuro con un celular animado, problema frente a solución, beneficios, frase principal que se ilumina palabra por palabra al hacer scroll, cómo funciona en 3 pasos, preguntas frecuentes y llamado final.
+- Menú flotante translúcido; en celular se abre un menú de pantalla completa.
+- Estilos de texto con nombre (`heading-1`, `body-3`, `button-md`, etc.) definidos una sola vez en `app/globals.css`.
+- Íconos de [Phosphor](https://phosphoricons.com), animaciones con la curva `cubic-bezier(0.22, 1, 0.36, 1)` que solo mueven `transform` y `opacity`, y respeto de `prefers-reduced-motion`.
+- Skeletons en lugar de spinners mientras la IA "analiza".
+
+Se mantuvieron Poppins (títulos) e Inter (texto) porque así lo pide la marca del proyecto, aunque la guía sugiere una sola tipografía.
 
 La interfaz está en inglés y tiene un botón **EN / ES** arriba para cambiar a español.
 
@@ -66,12 +80,17 @@ Por eso perfiles distintos producen rankings distintos. Para cambiar el comporta
 ```
 app/
   layout.tsx          Fuentes (Poppins e Inter), encabezado, aviso beta y pie
-  page.tsx            Inicio
+  page.tsx            Inicio (landing)
   demo/page.tsx       Chat, autorización, análisis y solicitud de una en una
   dashboard/page.tsx  Panel del concesionario
+  legal/page.tsx      Privacidad y términos
+  not-found.tsx       Página 404
+  opengraph-image.tsx Imagen para compartir en redes
   icon.svg            Ícono del sitio (logo)
 components/
-  Header.tsx          Menú, botón EN/ES y aviso "Beta demo"
+  Header.tsx          Menú flotante, botón EN/ES, aviso "Beta demo" y pie de página
+  Reveal.tsx          Animación al entrar en pantalla (IntersectionObserver)
+  TaglineReveal.tsx   Frase que se ilumina palabra por palabra
   Logo.tsx            Logo en SVG (burbuja de chat con flecha que sube)
   LanguageProvider.tsx  Idioma actual y función t() para traducir
   AnalysisCards.tsx   Animación de análisis, barras de ranking y lista de solicitudes
@@ -84,6 +103,6 @@ lib/
 
 ## Tecnologías
 
-Next.js (App Router), TypeScript y Tailwind CSS. Sin base de datos, sin login y sin servicios externos.
+Next.js (App Router), TypeScript, Tailwind CSS y Phosphor Icons. Sin base de datos, sin login y sin servicios externos.
 
 Colores de marca: azul oscuro `#0B2545`, verde `#2BC48A`, fondo `#F4F7F5`.
