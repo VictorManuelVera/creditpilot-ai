@@ -1,6 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowCounterClockwiseIcon,
+  ChartBarIcon,
+  ChatCircleDotsIcon,
+  ChecksIcon,
+  FunctionIcon,
+  LightningIcon,
+  ListChecksIcon,
+  LockKeyIcon,
+  PaperPlaneRightIcon,
+  SealCheckIcon,
+  ShieldCheckIcon,
+  SparkleIcon,
+  WarningCircleIcon,
+} from "@phosphor-icons/react";
 import { LogoIcon } from "@/components/Logo";
 import { useLanguage } from "@/components/LanguageProvider";
 import { AnalyzingSteps, ApplicationList, RankingBars, type Attempt } from "@/components/AnalysisCards";
@@ -356,19 +371,41 @@ export default function DemoPage() {
     if (m.from === "user") return m.kind === "choice" ? t(m.key) : m.text;
     switch (m.kind) {
       case "text":
+        if (m.key === "bot.approved")
+          return (
+            <span className="flex gap-2">
+              <SealCheckIcon size={24} weight="fill" className="shrink-0 text-mint" aria-hidden />
+              <span>{t(m.key, renderParams(m.params))}</span>
+            </span>
+          );
+        if (m.key === "bot.scoreTip")
+          return (
+            <span className="flex gap-2">
+              <ShieldCheckIcon size={24} weight="fill" className="shrink-0 text-navy" aria-hidden />
+              <span>{t(m.key)}</span>
+            </span>
+          );
         return t(m.key, renderParams(m.params));
       case "error":
-        return <span className="text-rose-700">⚠️ {t(m.key)}</span>;
+        return (
+          <span className="flex gap-2 text-rose-700">
+            <WarningCircleIcon size={20} weight="fill" className="shrink-0" aria-hidden />
+            <span>{t(m.key)}</span>
+          </span>
+        );
       case "consent":
         return (
           <div>
-            <p>🔒 {t("bot.consent")}</p>
+            <p className="flex gap-2">
+              <LockKeyIcon size={20} weight="fill" className="shrink-0 text-navy" aria-hidden />
+              <span>{t("bot.consent")}</span>
+            </p>
             {phase === "consent" && (
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <button onClick={accept} className="rounded-lg bg-mint py-2 font-semibold text-navy hover:bg-mint-dark hover:text-white">
+                <button onClick={accept} className="btn rounded-lg bg-mint py-2 button-sm text-navy hover:bg-mint-dark hover:text-white">
                   {t("bot.consentAccept")}
                 </button>
-                <button onClick={decline} className="rounded-lg border border-navy/20 bg-white py-2 font-semibold text-navy hover:bg-navy/5">
+                <button onClick={decline} className="btn rounded-lg bg-white py-2 button-sm text-navy ring-1 ring-navy/20 hover:bg-navy/5">
                   {t("bot.consentDecline")}
                 </button>
               </div>
@@ -399,55 +436,64 @@ export default function DemoPage() {
     { label: "field.down", value: profile.downPayment !== undefined ? formatCOP(profile.downPayment) : undefined },
     { label: "field.credits", value: profile.hasActiveCredits === undefined ? undefined : t(profile.hasActiveCredits ? "opt.yes" : "opt.no") },
   ];
-  const complete = phase !== "consent" && !STEPS.includes(phase as Step) && profile.productValue !== undefined;
+  const answered = profileRows.filter((r) => r.value !== undefined).length;
+  const complete = answered === profileRows.length;
+
+  // Which stage of the flow is active (for the stepper)
+  const stages: { key: TranslationKey; icon: typeof ChatCircleDotsIcon }[] = [
+    { key: "demo.stage.data", icon: ChatCircleDotsIcon },
+    { key: "demo.stage.consent", icon: LockKeyIcon },
+    { key: "demo.stage.analysis", icon: SparkleIcon },
+    { key: "demo.stage.apply", icon: SealCheckIcon },
+  ];
+  const stageIndex = STEPS.includes(phase as Step)
+    ? 0
+    : phase === "consent" || phase === "declined"
+      ? 1
+      : phase === "analyzing"
+        ? 2
+        : 3;
+
+  const card = "rounded-3xl bg-white/5 p-6 ring-1 ring-white/10 backdrop-blur";
 
   return (
-    <div className="mx-auto max-w-7xl px-0 py-0 sm:px-4 sm:py-8">
-      <div className="hidden px-4 sm:block sm:px-0">
-        <h1 className="text-3xl font-bold">{t("demo.title")}</h1>
-        <p className="mt-1 text-navy/70">{t("demo.subtitle")}</p>
-      </div>
+    <section className="grid-dark min-h-screen pb-16 pt-28 text-white sm:pt-32">
+      <div className="mx-auto flex max-w-7xl flex-col gap-8 sm:px-6 lg:flex-row lg:items-start">
+        {/* Intro + controls: on top on small screens, in the right column on large screens */}
+        <div className="flex flex-col gap-6 px-3 sm:px-0 lg:hidden">
+          {renderIntro()}
+        </div>
 
-      {/* Controls */}
-      <div className="flex flex-wrap gap-2 px-3 py-3 sm:mt-4 sm:px-0">
-        <button
-          onClick={fillSample}
-          className="rounded-xl bg-navy px-4 py-2 text-sm font-semibold text-white shadow hover:bg-navy-light"
-        >
-          ⚡ {t("demo.fillSample")}
-        </button>
-        <button onClick={start} className="rounded-xl border border-navy/20 bg-white px-4 py-2 text-sm font-semibold hover:bg-navy/5">
-          ↺ {t("demo.restart")}
-        </button>
-      </div>
-
-      <div className="flex flex-col gap-8 lg:flex-row lg:items-start">
         {/* Phone */}
-        <div className="mx-auto w-full sm:w-[400px] lg:mx-0 lg:w-[430px] lg:shrink-0">
-          <div className="flex h-[calc(100dvh-215px)] min-h-[480px] flex-col overflow-hidden bg-white sm:h-[min(780px,calc(100dvh-140px))] sm:min-h-[600px] sm:rounded-[2.5rem] sm:border-[10px] sm:border-navy sm:shadow-2xl">
+        <div className="relative mx-auto w-full sm:w-[400px] lg:sticky lg:top-28 lg:mx-0 lg:w-[420px] lg:shrink-0">
+          <div className="glow absolute inset-12 hidden rounded-full bg-mint/30 blur-3xl sm:block" aria-hidden />
+          <div className="relative flex h-[calc(100dvh-12rem)] min-h-[480px] flex-col overflow-hidden bg-white sm:h-[min(780px,calc(100dvh-9rem))] sm:min-h-[600px] sm:rounded-[2.5rem] sm:border-8 sm:border-navy-deep sm:shadow-2xl sm:shadow-black/50">
             {/* WhatsApp-like top bar */}
             <div className="flex items-center gap-3 bg-navy px-4 py-3 text-white">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white">
-                <LogoIcon className="h-7 w-7" />
+                <LogoIcon className="h-8 w-8" />
               </div>
-              <div className="leading-tight">
-                <p className="font-display font-semibold">CreditPilot AI</p>
-                <p className="text-xs text-mint">{typing ? "…" : t("demo.online")}</p>
+              <div>
+                <p className="title-3">CreditPilot AI</p>
+                <p className="caption-5 text-mint">{typing ? `${t("demo.typing")}...` : t("demo.online")}</p>
               </div>
             </div>
 
             {/* Messages */}
-            <div ref={scrollRef} className="chat-bg flex-1 space-y-2 overflow-y-auto px-3 py-4 text-[15px]">
+            <div ref={scrollRef} className="chat-bg flex flex-1 flex-col gap-2 overflow-y-auto px-3 py-4" aria-live="polite">
               {messages.map((m) => (
                 <div key={m.id} className={`pop flex ${m.from === "user" ? "justify-end" : "justify-start"}`}>
                   <div
-                    className={`relative rounded-xl px-3 py-2 shadow-sm ${
+                    className={`rounded-xl px-3 py-2 shadow-sm body-3 text-navy ${
                       m.from === "user" ? "rounded-tr-none bg-bubble" : "rounded-tl-none bg-white"
-                    } ${isWide(m) ? "w-[88%]" : "max-w-[82%]"}`}
+                    } ${m.kind === "text" && m.from === "bot" && m.key === "bot.approved" ? "ring-2 ring-mint" : ""} ${
+                      isWide(m) ? "w-[88%]" : "max-w-[82%]"
+                    }`}
                   >
-                    <div className="whitespace-pre-line text-navy">{renderBubbleContent(m)}</div>
-                    <div className="mt-0.5 text-right text-[10px] text-navy/40">
-                      {m.time} {m.from === "user" && <span className="text-sky-500">✓✓</span>}
+                    <div className="whitespace-pre-line">{renderBubbleContent(m)}</div>
+                    <div className="mt-1 flex items-center justify-end gap-1 caption-5 text-navy/40">
+                      {m.time}
+                      {m.from === "user" && <ChecksIcon size={14} weight="bold" className="text-sky-500" aria-hidden />}
                     </div>
                   </div>
                 </div>
@@ -468,7 +514,7 @@ export default function DemoPage() {
                     <button
                       key={c.value}
                       onClick={() => answer(c.value, c.label)}
-                      className="rounded-full border border-mint bg-white px-4 py-1.5 text-sm font-semibold text-mint-dark shadow-sm hover:bg-mint hover:text-navy"
+                      className="btn rounded-full bg-white px-4 py-2 button-sm text-mint-dark shadow-sm ring-1 ring-mint hover:bg-mint hover:text-navy"
                     >
                       {t(c.label)}
                     </button>
@@ -477,8 +523,9 @@ export default function DemoPage() {
               )}
               {(phase === "done" || phase === "declined") && !typing && (
                 <div className="flex justify-center pt-2">
-                  <button onClick={start} className="rounded-full bg-navy px-4 py-1.5 text-sm font-semibold text-white">
-                    ↺ {t("demo.restart")}
+                  <button onClick={start} className="btn rounded-full bg-navy px-4 py-2 button-sm text-white hover:bg-navy-light">
+                    <ArrowCounterClockwiseIcon size={16} weight="bold" aria-hidden />
+                    {t("demo.restart")}
                   </button>
                 </div>
               )}
@@ -490,48 +537,76 @@ export default function DemoPage() {
                 e.preventDefault();
                 if (textEnabled) answer(input);
               }}
-              className="flex items-center gap-2 bg-[#f0f2f5] px-2 py-2"
+              className="flex items-center gap-2 bg-[#f0f2f5] p-2"
             >
               <input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={!textEnabled}
+                aria-label={t("demo.placeholder")}
                 inputMode={["id", "age", "income", "value", "down"].includes(phase) ? "numeric" : "text"}
                 placeholder={currentChoices ? t("demo.chooseOption") : t("demo.placeholder")}
-                className="flex-1 rounded-full bg-white px-4 py-2.5 text-[15px] outline-none ring-mint focus:ring-2 disabled:opacity-60"
+                className="min-w-0 flex-1 rounded-full bg-white px-4 py-2 body-3 text-navy outline-none ring-mint focus:ring-2 disabled:opacity-60"
               />
               <button
                 type="submit"
                 disabled={!textEnabled}
                 aria-label={t("demo.send")}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-mint text-navy disabled:opacity-40"
+                className="btn h-10 w-10 shrink-0 rounded-full bg-mint text-navy hover:bg-mint-dark hover:text-white"
               >
-                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor">
-                  <path d="M3.4 20.4l17.45-7.48a1 1 0 000-1.84L3.4 3.6a.993.993 0 00-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z" />
-                </svg>
+                <PaperPlaneRightIcon size={20} weight="fill" aria-hidden />
               </button>
             </form>
           </div>
         </div>
 
-        {/* Side panel: bigger view for the projector (large screens only) */}
-        <aside className="hidden flex-1 space-y-5 lg:block">
-          <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-navy/5">
-            <h2 className="text-xl font-semibold">{t("panel.profile")}</h2>
-            {profile.name === undefined ? (
-              <p className="mt-2 text-navy/60">{t("panel.empty")}</p>
+        {/* Right column: intro, stepper and live analysis (big for the projector) */}
+        <div className="flex flex-1 flex-col gap-6 px-3 sm:px-0">
+          <div className="hidden flex-col gap-6 lg:flex">
+            {renderIntro()}
+          </div>
+
+          {/* Stepper */}
+          <ol className="grid grid-cols-4 gap-2">
+            {stages.map(({ key, icon: Icon }, i) => {
+              const state = i < stageIndex ? "done" : i === stageIndex ? "current" : "next";
+              return (
+                <li
+                  key={key}
+                  className={`flex flex-col items-center gap-2 rounded-2xl p-3 text-center transition-colors duration-500 sm:flex-row sm:text-left ${
+                    state === "current" ? "bg-mint text-navy" : state === "done" ? "bg-white/10 text-mint" : "bg-white/5 text-white/40"
+                  }`}
+                  aria-current={state === "current" ? "step" : undefined}
+                >
+                  <Icon size={20} weight="bold" aria-hidden className="shrink-0" />
+                  <span className="caption-3 sm:title-4">{t(key)}</span>
+                </li>
+              );
+            })}
+          </ol>
+
+          <div className={card}>
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="heading-6">{t("panel.profile")}</h2>
+              <span className="caption-3 text-mint">{answered}/9</span>
+            </div>
+            <div className="mt-3 h-1 overflow-hidden rounded-full bg-white/10">
+              <div className="bar-fill h-full w-full rounded-full bg-mint" style={{ transform: `scaleX(${answered / 9})` }} />
+            </div>
+            {answered === 0 ? (
+              <p className="mt-4 body-6 text-white/60">{t("panel.empty")}</p>
             ) : (
-              <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 xl:grid-cols-3">
+              <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 xl:grid-cols-3">
                 {profileRows.map((r) => (
                   <div key={r.label}>
-                    <dt className="text-xs uppercase tracking-wide text-navy/50">{t(r.label)}</dt>
-                    <dd className="font-semibold">{r.value ?? "—"}</dd>
+                    <dt className="caption-4 uppercase tracking-wide text-white/40">{t(r.label)}</dt>
+                    <dd className={`title-3 ${r.value ? "text-white" : "text-white/20"}`}>{r.value ?? "—"}</dd>
                   </div>
                 ))}
                 {complete && (
                   <div>
-                    <dt className="text-xs uppercase tracking-wide text-navy/50">{t("panel.installment")}</dt>
-                    <dd className="font-semibold text-mint-dark">
+                    <dt className="caption-4 uppercase tracking-wide text-white/40">{t("panel.installment")}</dt>
+                    <dd className="title-3 text-mint">
                       {formatCOP(monthlyInstallment(profile as Profile))} × {TERM_MONTHS}
                     </dd>
                   </div>
@@ -540,27 +615,67 @@ export default function DemoPage() {
             )}
           </div>
 
-          {ranking.length > 0 && (
-            <div className="grid gap-5 xl:grid-cols-2">
-              <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-navy/5">
-                <h2 className="mb-4 text-xl font-semibold">{t("panel.ranking")}</h2>
-                <RankingBars ranking={ranking} large />
-              </div>
-              {attempts.length > 0 && (
-                <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-navy/5">
-                  <h2 className="mb-4 text-xl font-semibold">{t("panel.application")}</h2>
-                  <ApplicationList attempts={attempts} large />
+          <div className="grid gap-6 xl:grid-cols-2">
+            <div className={card}>
+              <h2 className="mb-6 flex items-center gap-2 heading-6">
+                <ChartBarIcon size={24} weight="bold" className="text-mint" aria-hidden />
+                {t("panel.ranking")}
+              </h2>
+              {ranking.length > 0 ? (
+                <RankingBars ranking={ranking} large tone="dark" />
+              ) : phase === "analyzing" ? (
+                <div className="flex flex-col gap-4">
+                  {[100, 90, 80, 70, 60, 50].map((w) => (
+                    <div key={w} className="skeleton h-3 rounded-full bg-white/10" style={{ width: `${w}%` }} />
+                  ))}
                 </div>
+              ) : (
+                <p className="body-6 text-white/60">{t("panel.rankingEmpty")}</p>
               )}
             </div>
-          )}
-
-          <div className="rounded-2xl bg-navy p-6 text-white">
-            <h2 className="text-lg font-semibold text-mint">{t("panel.formula")}</h2>
-            <p className="mt-2 text-white/80">{t("panel.formulaText")}</p>
+            <div className={card}>
+              <h2 className="mb-6 flex items-center gap-2 heading-6">
+                <ListChecksIcon size={24} weight="bold" className="text-mint" aria-hidden />
+                {t("panel.application")}
+              </h2>
+              {attempts.length > 0 ? (
+                <ApplicationList attempts={attempts} large tone="dark" />
+              ) : (
+                <p className="body-6 text-white/60">{t("bot.scoreTip")}</p>
+              )}
+            </div>
           </div>
-        </aside>
+
+          <div className="rounded-3xl bg-mint/10 p-6 ring-1 ring-mint/30">
+            <h2 className="flex items-center gap-2 heading-6 text-mint">
+              <FunctionIcon size={24} weight="bold" aria-hidden />
+              {t("panel.formula")}
+            </h2>
+            <p className="mt-2 body-3 text-white/70">{t("panel.formulaText")}</p>
+          </div>
+        </div>
       </div>
-    </div>
+    </section>
   );
+
+  function renderIntro() {
+    return (
+      <>
+        <div className="hidden flex-col gap-2 sm:flex">
+          <h1 className="heading-4 text-hero-dark lg:heading-3">{t("demo.title")}</h1>
+          <p className="title-2 text-white/70">{t("demo.subtitle")}</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <button onClick={fillSample} className="btn bg-mint px-4 py-2 button-md text-navy shadow-lg shadow-mint/30 hover:bg-white">
+            <LightningIcon size={20} weight="fill" aria-hidden />
+            {t("demo.fillSample")}
+          </button>
+          <button onClick={start} className="btn bg-white/10 px-4 py-2 button-md text-white ring-1 ring-white/20 hover:bg-white/20">
+            <ArrowCounterClockwiseIcon size={20} weight="bold" aria-hidden />
+            {t("demo.restart")}
+          </button>
+        </div>
+      </>
+    );
+  }
 }

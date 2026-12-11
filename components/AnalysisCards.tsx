@@ -1,14 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  CheckCircleIcon,
+  HourglassIcon,
+  MagnifyingGlassIcon,
+  MinusCircleIcon,
+  SparkleIcon,
+  XCircleIcon,
+} from "@phosphor-icons/react";
 import { useLanguage } from "./LanguageProvider";
 import type { RankedPlatform } from "@/lib/scoring";
 import type { TranslationKey } from "@/lib/translations";
 
 export type AttemptStatus = "waiting" | "checking" | "approved" | "rejected" | "skipped";
 export type Attempt = RankedPlatform & { status: AttemptStatus };
+type Tone = "light" | "dark";
 
-/** "AI analyzing profile..." animation with 3 steps that check one after another. */
+/** "AI analyzing profile..." with three steps and skeleton loaders shaped like the ranking. */
 export function AnalyzingSteps() {
   const { t } = useLanguage();
   const [done, setDone] = useState(0);
@@ -20,24 +29,32 @@ export function AnalyzingSteps() {
   }, [steps.length]);
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2 font-semibold text-navy">
-        <span className="relative flex h-3 w-3">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-mint opacity-75" />
-          <span className="relative inline-flex h-3 w-3 rounded-full bg-mint" />
-        </span>
+    <div className="flex flex-col gap-3">
+      <p className="flex items-center gap-2 body-4 text-navy">
+        <SparkleIcon size={18} weight="fill" className="animate-pulse text-mint" aria-hidden />
         {t("bot.analyzing")}
-      </div>
-      <ul className="space-y-1 text-sm">
+      </p>
+      <ul className="flex flex-col gap-2">
         {steps.map((key, i) => (
-          <li key={key} className={`flex items-center gap-2 ${i <= done ? "text-navy" : "text-navy/35"}`}>
-            <span className="w-4 text-center">
-              {i < done ? "✅" : i === done ? <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-mint border-t-transparent" /> : "•"}
-            </span>
+          <li
+            key={key}
+            className={`flex items-center gap-2 caption-4 transition-opacity duration-300 ${i <= done ? "opacity-100" : "opacity-40"}`}
+          >
+            {i < done ? (
+              <CheckCircleIcon size={16} weight="fill" className="shrink-0 text-mint" aria-hidden />
+            ) : (
+              <span className="skeleton h-4 w-4 shrink-0 rounded-full" />
+            )}
             {t(key)}
           </li>
         ))}
       </ul>
+      {/* Skeleton of the ranking that is about to appear */}
+      <div className="flex flex-col gap-2">
+        {[100, 80, 66].map((w) => (
+          <div key={w} className="skeleton h-2 rounded-full" style={{ width: `${w}%` }} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -48,28 +65,29 @@ function barColor(probability: number) {
   return "bg-rose-400";
 }
 
-/** Ranking of the platforms with animated probability bars. */
-export function RankingBars({ ranking, large = false }: { ranking: RankedPlatform[]; large?: boolean }) {
+/** Ranking of the platforms with animated probability bars (scaleX, not width). */
+export function RankingBars({ ranking, large = false, tone = "light" }: { ranking: RankedPlatform[]; large?: boolean; tone?: Tone }) {
   const [show, setShow] = useState(false);
   useEffect(() => {
     const id = requestAnimationFrame(() => setShow(true));
     return () => cancelAnimationFrame(id);
   }, []);
+  const dark = tone === "dark";
 
   return (
-    <ol className={large ? "space-y-3" : "space-y-2"}>
+    <ol className={`flex flex-col ${large ? "gap-4" : "gap-2"}`}>
       {ranking.map((p, i) => (
         <li key={p.name}>
-          <div className={`flex justify-between font-medium ${large ? "text-base" : "text-xs"}`}>
+          <div className={`flex justify-between ${large ? "body-2" : "caption-4"} ${dark ? "text-white" : "text-navy"}`}>
             <span>
-              <span className="text-navy/50">{i + 1}.</span> {p.name}
+              <span className={dark ? "text-white/40" : "text-navy/40"}>{i + 1}.</span> {p.name}
             </span>
-            <span className="font-bold">{p.probability}%</span>
+            <span className={large ? "body-1" : "caption-3"}>{p.probability}%</span>
           </div>
-          <div className={`mt-1 w-full overflow-hidden rounded-full bg-navy/10 ${large ? "h-3" : "h-2"}`}>
+          <div className={`mt-1 w-full overflow-hidden rounded-full ${dark ? "bg-white/10" : "bg-navy/10"} ${large ? "h-3" : "h-2"}`}>
             <div
-              className={`h-full rounded-full transition-all duration-1000 ease-out ${barColor(p.probability)}`}
-              style={{ width: show ? `${p.probability}%` : "0%", transitionDelay: `${i * 120}ms` }}
+              className={`bar-fill h-full w-full rounded-full ${barColor(p.probability)}`}
+              style={{ transform: `scaleX(${show ? p.probability / 100 : 0})`, transitionDelay: `${i * 120}ms` }}
             />
           </div>
         </li>
@@ -78,41 +96,54 @@ export function RankingBars({ ranking, large = false }: { ranking: RankedPlatfor
   );
 }
 
-const STATUS_STYLE: Record<AttemptStatus, string> = {
-  waiting: "bg-navy/5 text-navy/50",
-  checking: "bg-amber-100 text-amber-800",
-  approved: "bg-mint/20 text-mint-dark",
-  rejected: "bg-rose-100 text-rose-700",
-  skipped: "bg-navy/5 text-navy/40",
+const STATUS_STYLE: Record<Tone, Record<AttemptStatus, string>> = {
+  light: {
+    waiting: "bg-navy/5 text-navy/50",
+    checking: "bg-amber-100 text-amber-800",
+    approved: "bg-mint/20 text-mint-dark",
+    rejected: "bg-rose-100 text-rose-700",
+    skipped: "bg-navy/5 text-navy/40",
+  },
+  dark: {
+    waiting: "bg-white/5 text-white/50",
+    checking: "bg-amber-400/20 text-amber-200",
+    approved: "bg-mint text-navy",
+    rejected: "bg-rose-500/20 text-rose-200",
+    skipped: "bg-white/5 text-white/30",
+  },
 };
 
-const STATUS_ICON: Record<AttemptStatus, string> = {
-  waiting: "⏳",
-  checking: "🔍",
-  approved: "✅",
-  rejected: "❌",
-  skipped: "➖",
+const STATUS_ICON = {
+  waiting: HourglassIcon,
+  checking: MagnifyingGlassIcon,
+  approved: CheckCircleIcon,
+  rejected: XCircleIcon,
+  skipped: MinusCircleIcon,
 };
 
-/** One-by-one application list with live statuses. */
-export function ApplicationList({ attempts, large = false }: { attempts: Attempt[]; large?: boolean }) {
+/** One at a time application list with live statuses. */
+export function ApplicationList({ attempts, large = false, tone = "light" }: { attempts: Attempt[]; large?: boolean; tone?: Tone }) {
   const { t } = useLanguage();
   return (
-    <ul className={large ? "space-y-2" : "space-y-1.5"}>
-      {attempts.map((a) => (
-        <li
-          key={a.name}
-          className={`flex items-center justify-between rounded-lg px-3 py-1.5 ${STATUS_STYLE[a.status]} ${
-            large ? "text-base" : "text-xs"
-          } ${a.status === "checking" ? "animate-pulse" : ""}`}
-        >
-          <span className="font-semibold">
-            {STATUS_ICON[a.status]} {a.name}
-            <span className="ml-1 font-normal opacity-70">({a.probability}%)</span>
-          </span>
-          <span className="ml-2 whitespace-nowrap font-semibold">{t(`status.${a.status}` as TranslationKey)}</span>
-        </li>
-      ))}
+    <ul className={`flex flex-col ${large ? "gap-2" : "gap-1"}`}>
+      {attempts.map((a) => {
+        const Icon = STATUS_ICON[a.status];
+        return (
+          <li
+            key={a.name}
+            className={`flex items-center justify-between gap-2 rounded-lg px-3 transition-colors duration-300 ${STATUS_STYLE[tone][a.status]} ${
+              large ? "py-3 body-4" : "py-1 caption-3"
+            } ${a.status === "checking" ? "animate-pulse" : ""}`}
+          >
+            <span className="flex items-center gap-2">
+              <Icon size={large ? 20 : 14} weight="fill" aria-hidden />
+              {a.name}
+              <span className="font-normal opacity-70">{a.probability}%</span>
+            </span>
+            <span className="whitespace-nowrap">{t(`status.${a.status}` as TranslationKey)}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
