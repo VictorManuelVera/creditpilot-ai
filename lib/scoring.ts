@@ -6,11 +6,12 @@
 //      installment = financed * (1 + MONTHLY_RATE * TERM_MONTHS) / TERM_MONTHS
 //
 // 2. We turn the profile into 5 factors, each between 0 (bad) and 1 (good):
-//      affordability : installment / income  (<= 15% → 1, >= 50% → 0)
+//      affordability : (installment + current credit payments) / income
+//                      (<= 15% → 1, >= 50% → 0)
 //      job           : employee 1.0, retired 0.8, independent 0.55
 //      age           : 18-21 → 0.6, 22-60 → 1.0, 61-70 → 0.7, 71+ → 0.4
 //      downPayment   : down payment / value  (30% or more → 1)
-//      credits       : no active credits → 1, has active credits → 0.4
+//      credits       : 0 active credits → 1, 1 → 0.7, 2 → 0.5, 3 → 0.3
 //
 // 3. Each platform has its own weights (they add up to 1), a product fit and
 //    a strictness penalty:
@@ -19,6 +20,10 @@
 //    and the result is limited to 3%–97%.
 //
 // Different weights per platform → different profiles give different rankings.
+//
+// Before this formula runs, lib/rules.ts checks hard rules that apply to ALL
+// platforms. A profile that breaks one of them is rejected without sending any
+// application (so the credit score is not touched).
 // ---------------------------------------------------------------------------
 
 export type JobType = "employee" | "independent" | "retired";
@@ -34,6 +39,9 @@ export type Profile = {
   productValue: number;
   downPayment: number;
   hasActiveCredits: boolean;
+  activeCreditsCount: number; // 0 when hasActiveCredits is false
+  activeCreditsPayment: number; // total monthly payment of current credits, in COP
+  hasOverdueCredits: boolean; // any current credit in arrears (mora)
 };
 
 export type Factors = {
@@ -100,8 +108,14 @@ export function monthlyInstallment(profile: Profile): number {
   return Math.round((financed * (1 + MONTHLY_RATE * TERM_MONTHS)) / TERM_MONTHS);
 }
 
+/** Share of the monthly income that goes to debt: new installment + current credits. */
+export function debtToIncome(profile: Profile): number {
+  if (profile.income <= 0) return 1;
+  return (monthlyInstallment(profile) + profile.activeCreditsPayment) / profile.income;
+}
+
 export function computeFactors(profile: Profile): Factors {
-  const ratio = profile.income > 0 ? monthlyInstallment(profile) / profile.income : 1;
+  const ratio = debtToIncome(profile);
   const affordability = clamp((0.5 - ratio) / (0.5 - 0.15), 0, 1);
 
   const job = { employee: 1, retired: 0.8, independent: 0.55 }[profile.jobType];
@@ -114,7 +128,8 @@ export function computeFactors(profile: Profile): Factors {
   const downPct = profile.productValue > 0 ? profile.downPayment / profile.productValue : 0;
   const downPayment = clamp(downPct / 0.3, 0, 1);
 
-  const credits = profile.hasActiveCredits ? 0.4 : 1;
+  // 0 credits → 1, 1 → 0.7, 2 → 0.5, 3 → 0.3
+  const credits = [1, 0.7, 0.5, 0.3][Math.min(profile.activeCreditsCount, 3)];
 
   return { affordability, job, age, downPayment, credits };
 }
