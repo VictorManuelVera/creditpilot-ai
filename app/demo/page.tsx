@@ -18,7 +18,8 @@ import {
 } from "@phosphor-icons/react";
 import { LogoIcon } from "@/components/Logo";
 import { useLanguage } from "@/components/LanguageProvider";
-import { AnalyzingSteps, ApplicationList, RankingBars, type Attempt } from "@/components/AnalysisCards";
+import { AnalyzingSteps, ApplicationList, RankingBars, RulesList, type Attempt } from "@/components/AnalysisCards";
+import { checkRules, type RuleResult } from "@/lib/rules";
 import {
   TERM_MONTHS,
   monthlyInstallment,
@@ -36,10 +37,25 @@ import type { TranslationKey } from "@/lib/translations";
 // ---------------------------------------------------------------------------
 // Chat script: the questions are asked one by one, in this order.
 // ---------------------------------------------------------------------------
-type Step = "name" | "id" | "age" | "job" | "income" | "product" | "value" | "down" | "credits";
+type Step =
+  | "name" | "id" | "age" | "job" | "income" | "product" | "value" | "down"
+  | "credits" | "creditsCount" | "creditsPayment" | "overdue";
 type Phase = Step | "consent" | "analyzing" | "applying" | "done" | "declined";
 
-const STEPS: Step[] = ["name", "id", "age", "job", "income", "product", "value", "down", "credits"];
+const STEPS: Step[] = [
+  "name", "id", "age", "job", "income", "product", "value", "down",
+  "credits", "creditsCount", "creditsPayment", "overdue",
+];
+// These three are asked only when the customer has active credits
+const CREDIT_DETAIL_STEPS: Step[] = ["creditsCount", "creditsPayment", "overdue"];
+
+/** Next question, or null when it's time for the data authorization. */
+function nextStep(step: Step, p: Partial<Profile>): Step | null {
+  const next = STEPS[STEPS.indexOf(step) + 1];
+  if (!next) return null;
+  if (CREDIT_DETAIL_STEPS.includes(next) && !p.hasActiveCredits) return null;
+  return next;
+}
 
 const QUESTION: Record<Step, TranslationKey> = {
   name: "bot.askName",
@@ -51,6 +67,9 @@ const QUESTION: Record<Step, TranslationKey> = {
   value: "bot.askValue",
   down: "bot.askDown",
   credits: "bot.askCredits",
+  creditsCount: "bot.askCreditsCount",
+  creditsPayment: "bot.askCreditsPayment",
+  overdue: "bot.askOverdue",
 };
 
 // Steps answered with buttons instead of free text
@@ -68,13 +87,20 @@ const CHOICES: Partial<Record<Step, { value: string; label: TranslationKey }[]>>
     { value: "no", label: "opt.no" },
     { value: "yes", label: "opt.yes" },
   ],
+  overdue: [
+    { value: "no", label: "opt.no" },
+    { value: "yes", label: "opt.yes" },
+  ],
 };
 
-// Profiles used by the "Fill with sample data" button
+// Profiles used by the "Fill with sample data" button. They come out in this
+// order, so the presenter knows what to expect: likely approval, risky profile,
+// appliance for a retiree, and a profile that breaks the basic requirements.
 const SAMPLE_PROFILES: Profile[] = [
-  { name: "Valentina Ríos", idNumber: "1036987456", age: 29, jobType: "employee", income: 3_200_000, product: "motorcycle", productValue: 8_500_000, downPayment: 2_000_000, hasActiveCredits: false },
-  { name: "Juan Camilo Ortiz", idNumber: "1152443210", age: 24, jobType: "independent", income: 2_100_000, product: "motorcycle", productValue: 11_900_000, downPayment: 800_000, hasActiveCredits: true },
-  { name: "Gloria Arango", idNumber: "43215678", age: 63, jobType: "retired", income: 2_600_000, product: "appliance", productValue: 2_800_000, downPayment: 300_000, hasActiveCredits: false },
+  { name: "Valentina Ríos", idNumber: "1036987456", age: 29, jobType: "employee", income: 3_200_000, product: "motorcycle", productValue: 8_500_000, downPayment: 2_000_000, hasActiveCredits: false, activeCreditsCount: 0, activeCreditsPayment: 0, hasOverdueCredits: false },
+  { name: "Juan Camilo Ortiz", idNumber: "1152443210", age: 24, jobType: "independent", income: 2_100_000, product: "motorcycle", productValue: 11_900_000, downPayment: 1_300_000, hasActiveCredits: true, activeCreditsCount: 1, activeCreditsPayment: 180_000, hasOverdueCredits: false },
+  { name: "Gloria Arango", idNumber: "43215678", age: 63, jobType: "retired", income: 2_600_000, product: "appliance", productValue: 2_800_000, downPayment: 300_000, hasActiveCredits: false, activeCreditsCount: 0, activeCreditsPayment: 0, hasOverdueCredits: false },
+  { name: "Carlos Andrés Muñoz", idNumber: "79845120", age: 45, jobType: "independent", income: 1_800_000, product: "motorcycle", productValue: 14_500_000, downPayment: 0, hasActiveCredits: true, activeCreditsCount: 2, activeCreditsPayment: 420_000, hasOverdueCredits: true },
 ];
 
 // ---------------------------------------------------------------------------
@@ -85,7 +111,7 @@ type Message =
   | { id: number; from: "bot"; kind: "text" | "error"; key: TranslationKey; params?: Params }
   | { id: number; from: "user"; kind: "text"; text: string }
   | { id: number; from: "user"; kind: "choice"; key: TranslationKey }
-  | { id: number; from: "bot"; kind: "consent" | "analyzing" | "ranking" | "applying" };
+  | { id: number; from: "bot"; kind: "consent" | "analyzing" | "rules" | "ranking" | "applying" };
 
 type NewMessage = Message extends infer M ? (M extends Message ? Omit<M, "id"> : never) : never;
 type ChatMessage = Message & { time: string };
@@ -106,6 +132,10 @@ export default function DemoPage() {
   const [typing, setTyping] = useState(false);
   const [ranking, setRanking] = useState<RankedPlatform[]>([]);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
+  const [rules, setRules] = useState<RuleResult[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const hasTyped = useRef(false); // only refocus the input after the user started typing
+  const sampleIndex = useRef(0);
 
   const nextId = useRef(1);
   const runRef = useRef(0); // changes on restart to cancel old animations
@@ -135,10 +165,12 @@ export default function DemoPage() {
     setProfile({});
     setRanking([]);
     setAttempts([]);
+    setRules([]);
     setInput("");
     setPhase("name");
-    if (!(await botSay(run, { from: "bot", kind: "text", key: "bot.welcome" }, 400))) return;
+    if (!(await botSay(run, { from: "bot", kind: "text", key: "bot.welcome" }, 400))) return run;
     await botSay(run, { from: "bot", kind: "text", key: "bot.askName" });
+    return run;
   }, [botSay]);
 
   useEffect(() => {
@@ -198,7 +230,22 @@ export default function DemoPage() {
       }
       case "credits":
         if (!["yes", "no"].includes(text)) return { error: "err.choice" };
-        return { patch: { hasActiveCredits: text === "yes" } };
+        return text === "yes"
+          ? { patch: { hasActiveCredits: true } }
+          : { patch: { hasActiveCredits: false, activeCreditsCount: 0, activeCreditsPayment: 0, hasOverdueCredits: false } };
+      case "creditsCount": {
+        const count = Number(text);
+        if (!/^\d+$/.test(text) || count < 1 || count > 20) return { error: "err.count" };
+        return { patch: { activeCreditsCount: count } };
+      }
+      case "creditsPayment": {
+        const payment = parseMoney(text);
+        if (Number.isNaN(payment)) return { error: "err.money" };
+        return { patch: { activeCreditsPayment: payment } };
+      }
+      case "overdue":
+        if (!["yes", "no"].includes(text)) return { error: "err.choice" };
+        return { patch: { hasOverdueCredits: text === "yes" } };
     }
   }
 
@@ -227,10 +274,10 @@ export default function DemoPage() {
     const updated = { ...profile, ...patch };
     setProfile(updated);
 
-    const nextStep = STEPS[STEPS.indexOf(step) + 1];
-    if (nextStep) {
-      setPhase(nextStep);
-      await botSay(run, { from: "bot", kind: "text", key: QUESTION[nextStep], params: questionParams(nextStep, updated) });
+    const next = nextStep(step, updated);
+    if (next) {
+      setPhase(next);
+      await botSay(run, { from: "bot", kind: "text", key: QUESTION[next], params: questionParams(next, updated) });
     } else {
       setPhase("consent");
       await botSay(run, { from: "bot", kind: "consent" });
@@ -239,9 +286,10 @@ export default function DemoPage() {
 
   /** Fills the whole conversation with one of the sample profiles. */
   async function fillSample() {
-    await start();
-    const run = runRef.current;
-    const p = SAMPLE_PROFILES[Math.floor(Math.random() * SAMPLE_PROFILES.length)];
+    const p = SAMPLE_PROFILES[sampleIndex.current % SAMPLE_PROFILES.length];
+    sampleIndex.current++;
+    const run = await start();
+    if (runRef.current !== run) return; // another click restarted the chat
     const answers: Record<Step, NewMessage> = {
       name: { from: "user", kind: "text", text: p.name },
       id: { from: "user", kind: "text", text: p.idNumber },
@@ -252,12 +300,16 @@ export default function DemoPage() {
       value: { from: "user", kind: "text", text: formatCOP(p.productValue) },
       down: { from: "user", kind: "text", text: formatCOP(p.downPayment) },
       credits: { from: "user", kind: "choice", key: p.hasActiveCredits ? "opt.yes" : "opt.no" },
+      creditsCount: { from: "user", kind: "text", text: String(p.activeCreditsCount) },
+      creditsPayment: { from: "user", kind: "text", text: formatCOP(p.activeCreditsPayment) },
+      overdue: { from: "user", kind: "choice", key: p.hasOverdueCredits ? "opt.yes" : "opt.no" },
     };
-    for (let i = 0; i < STEPS.length; i++) {
+    let step: Step | null = "name";
+    while (step) {
       if (runRef.current !== run) return;
-      const step = STEPS[i];
       add(answers[step]);
-      const next = STEPS[i + 1];
+      const next = nextStep(step, p);
+      step = next;
       if (next) {
         setPhase(next);
         if (!(await botSay(run, { from: "bot", kind: "text", key: QUESTION[next], params: questionParams(next, p) }, 180))) return;
@@ -289,13 +341,49 @@ export default function DemoPage() {
     add({ from: "bot", kind: "analyzing" });
     await sleep(3200);
     if (runRef.current !== run) return;
+
+    // 2. Basic requirements for ALL platforms. If one fails, nobody is consulted.
+    const ruleResults = checkRules(p);
+    setRules(ruleResults);
+    add({ from: "bot", kind: "rules" });
+    await sleep(1800);
+    if (runRef.current !== run) return;
+    const failed = ruleResults.filter((r) => !r.passed);
+    if (failed.length > 0) {
+      const timeSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      setPhase("done");
+      await botSay(run, {
+        from: "bot",
+        kind: "text",
+        key: "bot.rulesRejected",
+        params: {
+          name: p.name.split(" ")[0],
+          reasons: failed.map((r) => `reason.${r.id}`).join("|"),
+          time: formatSeconds(timeSeconds),
+        },
+      });
+      saveDemoApplication({
+        id: `d${Date.now()}`,
+        date: new Date().toISOString(),
+        customer: p.name,
+        product: p.product,
+        value: p.productValue,
+        status: "rejected",
+        platform: null,
+        timeSeconds,
+        reasons: failed.map((r) => r.id),
+      });
+      return;
+    }
+
+    // 3. Ranking of the 6 platforms
     const ranked = rankPlatforms(p);
     setRanking(ranked);
     add({ from: "bot", kind: "text", key: "bot.rankingIntro" }, { from: "bot", kind: "ranking" });
     await sleep(2600);
     if (runRef.current !== run) return;
 
-    // 2. Apply one platform at a time, highest probability first
+    // 4. Apply one platform at a time, highest probability first
     setPhase("applying");
     let list: Attempt[] = ranked.map((r) => ({ ...r, status: "waiting" }));
     setAttempts(list);
@@ -320,7 +408,7 @@ export default function DemoPage() {
       await sleep(400);
     }
 
-    // 3. Final result + save it for the dealer dashboard
+    // 5. Final result + save it for the dealer dashboard
     const timeSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     const firstName = p.name.split(" ")[0];
     setPhase("done");
@@ -362,7 +450,9 @@ export default function DemoPage() {
     if (!params) return undefined;
     const out: Params = {};
     for (const [k, v] of Object.entries(params)) {
-      out[k] = typeof v === "string" && v.startsWith("opt.") ? t(v as TranslationKey).toLowerCase() : v;
+      if (typeof v === "string" && v.startsWith("opt.")) out[k] = t(v as TranslationKey).toLowerCase();
+      else if (typeof v === "string" && v.startsWith("reason.")) out[k] = v.split("|").map((r) => t(r as TranslationKey)).join("; ");
+      else out[k] = v;
     }
     return out;
   }
@@ -416,14 +506,25 @@ export default function DemoPage() {
         return <AnalyzingSteps />;
       case "ranking":
         return <RankingBars ranking={ranking} />;
+      case "rules":
+        return <RulesList rules={rules} />;
       case "applying":
         return <ApplicationList attempts={attempts} />;
     }
   }
 
   const currentChoices = STEPS.includes(phase as Step) ? CHOICES[phase as Step] : undefined;
-  const textEnabled = STEPS.includes(phase as Step) && !currentChoices && !typing;
-  const isWide = (m: Message) => m.from === "bot" && ["consent", "analyzing", "ranking", "applying"].includes(m.kind);
+  // The input stays enabled while the bot is typing so the phone keyboard
+  // does not close after every message; sending waits until the bot is done.
+  const inputOpen = STEPS.includes(phase as Step) && !currentChoices;
+  const textEnabled = inputOpen && !typing;
+
+  // Give the focus back to the text box when the bot is ready for the next answer
+  useEffect(() => {
+    if (inputOpen && !typing && hasTyped.current) inputRef.current?.focus({ preventScroll: true });
+  }, [inputOpen, typing, phase]);
+
+  const isWide = (m: Message) => m.from === "bot" && ["consent", "analyzing", "rules", "ranking", "applying"].includes(m.kind);
 
   const profileRows: { label: TranslationKey; value?: string }[] = [
     { label: "field.name", value: profile.name },
@@ -435,6 +536,13 @@ export default function DemoPage() {
     { label: "field.value", value: profile.productValue !== undefined ? formatCOP(profile.productValue) : undefined },
     { label: "field.down", value: profile.downPayment !== undefined ? formatCOP(profile.downPayment) : undefined },
     { label: "field.credits", value: profile.hasActiveCredits === undefined ? undefined : t(profile.hasActiveCredits ? "opt.yes" : "opt.no") },
+    ...(profile.hasActiveCredits
+      ? ([
+          { label: "field.creditsCount", value: profile.activeCreditsCount?.toString() },
+          { label: "field.creditsPayment", value: profile.activeCreditsPayment !== undefined ? formatCOP(profile.activeCreditsPayment) : undefined },
+          { label: "field.overdue", value: profile.hasOverdueCredits === undefined ? undefined : t(profile.hasOverdueCredits ? "opt.yes" : "opt.no") },
+        ] as { label: TranslationKey; value?: string }[])
+      : []),
   ];
   const answered = profileRows.filter((r) => r.value !== undefined).length;
   const complete = answered === profileRows.length;
@@ -487,6 +595,8 @@ export default function DemoPage() {
                     className={`rounded-xl px-3 py-2 shadow-sm body-3 text-navy ${
                       m.from === "user" ? "rounded-tr-none bg-bubble" : "rounded-tl-none bg-white"
                     } ${m.kind === "text" && m.from === "bot" && m.key === "bot.approved" ? "ring-2 ring-mint" : ""} ${
+                      m.kind === "text" && m.from === "bot" && m.key === "bot.rulesRejected" ? "ring-2 ring-rose-300" : ""
+                    } ${
                       isWide(m) ? "w-[88%]" : "max-w-[82%]"
                     }`}
                   >
@@ -535,6 +645,7 @@ export default function DemoPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                hasTyped.current = true;
                 if (textEnabled) answer(input);
               }}
               className="flex items-center gap-2 bg-[#f0f2f5] p-2"
@@ -542,7 +653,8 @@ export default function DemoPage() {
               <input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                disabled={!textEnabled}
+                ref={inputRef}
+                disabled={!inputOpen}
                 aria-label={t("demo.placeholder")}
                 inputMode={["id", "age", "income", "value", "down"].includes(phase) ? "numeric" : "text"}
                 placeholder={currentChoices ? t("demo.chooseOption") : t("demo.placeholder")}
@@ -551,6 +663,7 @@ export default function DemoPage() {
               <button
                 type="submit"
                 disabled={!textEnabled}
+                onMouseDown={(e) => e.preventDefault() /* keep the keyboard open */}
                 aria-label={t("demo.send")}
                 className="btn h-10 w-10 shrink-0 rounded-full bg-mint text-navy hover:bg-mint-dark hover:text-white"
               >
@@ -588,10 +701,10 @@ export default function DemoPage() {
           <div className={card}>
             <div className="flex items-center justify-between gap-4">
               <h2 className="heading-6">{t("panel.profile")}</h2>
-              <span className="caption-3 text-mint">{answered}/9</span>
+              <span className="caption-3 text-mint">{answered}/{profileRows.length}</span>
             </div>
             <div className="mt-3 h-1 overflow-hidden rounded-full bg-white/10">
-              <div className="bar-fill h-full w-full rounded-full bg-mint" style={{ transform: `scaleX(${answered / 9})` }} />
+              <div className="bar-fill h-full w-full rounded-full bg-mint" style={{ transform: `scaleX(${answered / profileRows.length})` }} />
             </div>
             {answered === 0 ? (
               <p className="mt-4 body-6 text-white/60">{t("panel.empty")}</p>
@@ -612,6 +725,18 @@ export default function DemoPage() {
                   </div>
                 )}
               </dl>
+            )}
+          </div>
+
+          <div className={card}>
+            <h2 className="mb-4 flex items-center gap-2 heading-6">
+              <ShieldCheckIcon size={24} weight="bold" className="text-mint" aria-hidden />
+              {t("panel.rules")}
+            </h2>
+            {rules.length > 0 ? (
+              <RulesList rules={rules} tone="dark" large />
+            ) : (
+              <p className="body-6 text-white/60">{t("panel.rulesEmpty")}</p>
             )}
           </div>
 

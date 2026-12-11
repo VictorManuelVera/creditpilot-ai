@@ -197,7 +197,16 @@ export default function DashboardPage() {
                         {t(a.status === "approved" ? "status.approved" : "status.rejected")}
                       </span>
                     </td>
-                    <td className="px-4 py-3">{a.platform ?? "—"}</td>
+                    <td className="px-4 py-3">
+                      {a.platform ??
+                        (a.reasons?.length ? (
+                          <span className="caption-4 text-rose-700">
+                            {a.reasons.map((r) => t(`reason.${r}` as TranslationKey)).join("; ")}
+                          </span>
+                        ) : (
+                          "—"
+                        ))}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 pr-6">{formatSeconds(a.timeSeconds)}</td>
                   </tr>
                 ))}

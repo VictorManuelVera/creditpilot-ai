@@ -11,6 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import { useLanguage } from "./LanguageProvider";
 import type { RankedPlatform } from "@/lib/scoring";
+import type { RuleResult } from "@/lib/rules";
 import type { TranslationKey } from "@/lib/translations";
 
 export type AttemptStatus = "waiting" | "checking" | "approved" | "rejected" | "skipped";
@@ -145,5 +146,43 @@ export function ApplicationList({ attempts, large = false, tone = "light" }: { a
         );
       })}
     </ul>
+  );
+}
+
+/** Basic requirements checklist: green when passed, red when failed. */
+export function RulesList({ rules, large = false, tone = "light" }: { rules: RuleResult[]; large?: boolean; tone?: Tone }) {
+  const { t } = useLanguage();
+  const dark = tone === "dark";
+  return (
+    <div className="flex flex-col gap-2">
+      {!large && <p className="body-4 text-navy">{t("bot.rulesTitle")}</p>}
+      <ul className={`flex flex-col ${large ? "gap-2" : "gap-1"}`}>
+        {rules.map((r, i) => {
+          const label =
+            r.id === "overdue" ? t(r.passed ? "rule.overdue.ok" : "rule.overdue.fail") : t(`rule.${r.id}` as TranslationKey, r.params);
+          const style = r.passed
+            ? dark
+              ? "bg-mint/15 text-mint"
+              : "bg-mint/15 text-mint-dark"
+            : dark
+              ? "bg-rose-500/20 text-rose-200"
+              : "bg-rose-100 text-rose-700";
+          return (
+            <li
+              key={r.id}
+              className={`pop flex items-center gap-2 rounded-lg px-3 ${large ? "py-2 body-5" : "py-1 caption-4"} ${style}`}
+              style={{ animationDelay: `${i * 120}ms`, animationFillMode: "both" }}
+            >
+              {r.passed ? (
+                <CheckCircleIcon size={large ? 20 : 14} weight="fill" className="shrink-0" aria-hidden />
+              ) : (
+                <XCircleIcon size={large ? 20 : 14} weight="fill" className="shrink-0" aria-hidden />
+              )}
+              {label}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
