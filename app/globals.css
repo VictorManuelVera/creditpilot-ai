@@ -3,6 +3,7 @@
 @theme inline {
   --color-navy: #0b2545;
   --color-navy-light: #13315c;
+  --color-navy-deep: #071a33;
   --color-mint: #2bc48a;
   --color-mint-dark: #1fa271;
   --color-paper: #f4f7f5;
@@ -10,6 +11,7 @@
   --color-bubble: #d9fdd3;
   --font-display: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body {
@@ -23,30 +25,142 @@ h2,
 h3,
 h4 {
   font-family: var(--font-display);
+  text-wrap: balance;
 }
 
-/* Typing dots used in the chat */
+p {
+  text-wrap: pretty;
+}
+
+/* ---------------------------------------------------------------------------
+   Named text styles (one place to change sizes and weights)
+   --------------------------------------------------------------------------- */
+@utility heading-1 { font-family: var(--font-display); font-size: var(--text-6xl); line-height: 1; font-weight: 600; letter-spacing: -0.02em; }
+@utility heading-2 { font-family: var(--font-display); font-size: var(--text-5xl); line-height: 1; font-weight: 600; letter-spacing: -0.02em; }
+@utility heading-3 { font-family: var(--font-display); font-size: var(--text-4xl); line-height: 2.5rem; font-weight: 600; letter-spacing: -0.01em; }
+@utility heading-4 { font-family: var(--font-display); font-size: var(--text-3xl); line-height: 2.25rem; font-weight: 600; }
+@utility heading-5 { font-family: var(--font-display); font-size: var(--text-2xl); line-height: 2rem; font-weight: 600; }
+@utility heading-6 { font-family: var(--font-display); font-size: var(--text-xl); line-height: 1.75rem; font-weight: 600; }
+@utility title-1 { font-size: var(--text-xl); line-height: 1.75rem; font-weight: 500; }
+@utility title-2 { font-size: var(--text-lg); line-height: 1.75rem; font-weight: 500; }
+@utility title-3 { font-size: var(--text-base); line-height: 1.5rem; font-weight: 500; }
+@utility title-4 { font-size: var(--text-sm); line-height: 1.25rem; font-weight: 500; }
+@utility body-1 { font-size: var(--text-base); line-height: 1.5rem; font-weight: 600; }
+@utility body-2 { font-size: var(--text-base); line-height: 1.5rem; font-weight: 500; }
+@utility body-3 { font-size: var(--text-base); line-height: 1.5rem; font-weight: 400; }
+@utility body-4 { font-size: var(--text-sm); line-height: 1.25rem; font-weight: 600; }
+@utility body-5 { font-size: var(--text-sm); line-height: 1.25rem; font-weight: 500; }
+@utility body-6 { font-size: var(--text-sm); line-height: 1.25rem; font-weight: 400; }
+@utility button-lg { font-size: var(--text-lg); line-height: 1.75rem; font-weight: 600; }
+@utility button-md { font-size: var(--text-base); line-height: 1.5rem; font-weight: 600; }
+@utility button-sm { font-size: var(--text-sm); line-height: 1.25rem; font-weight: 600; }
+@utility caption-1 { font-size: var(--text-sm); line-height: 1.25rem; font-weight: 500; }
+@utility caption-3 { font-size: var(--text-xs); line-height: 1rem; font-weight: 600; }
+@utility caption-4 { font-size: var(--text-xs); line-height: 1rem; font-weight: 500; }
+@utility caption-5 { font-size: var(--text-xs); line-height: 1rem; font-weight: 400; }
+
+/* Gradient only on hero text, never on backgrounds */
+@utility text-hero-dark {
+  background: linear-gradient(90deg, #ffffff 0%, #9b9b9b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Buttons: one shared feel for hover, active and focus */
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: var(--radius-xl);
+  transition-property: transform, background-color, color, box-shadow, opacity;
+  transition-duration: 300ms;
+  transition-timing-function: var(--ease-out-soft);
+  &:active { transform: scale(0.98); }
+  &:focus-visible { outline: 2px solid var(--color-mint); outline-offset: 2px; }
+  &:disabled { opacity: 0.4; pointer-events: none; }
+}
+
+/* ---------------------------------------------------------------------------
+   Motion
+   --------------------------------------------------------------------------- */
+.reveal {
+  opacity: 0;
+  transform: translateY(32px);
+  transition: opacity 700ms var(--ease-out-soft), transform 700ms var(--ease-out-soft);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
 @keyframes blink {
   0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
   40% { opacity: 1; transform: translateY(-2px); }
 }
-.dot {
-  animation: blink 1.2s infinite ease-in-out;
-}
+.dot { animation: blink 1.2s infinite var(--ease-out-soft); }
 .dot:nth-child(2) { animation-delay: 0.15s; }
 .dot:nth-child(3) { animation-delay: 0.3s; }
 
 @keyframes pop {
-  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-.pop {
-  animation: pop 0.25s ease-out;
+.pop { animation: pop 500ms var(--ease-out-soft); }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.float { animation: float 6s infinite var(--ease-out-soft); }
+.float-delay { animation-delay: 2s; }
+
+@keyframes shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgba(11, 37, 69, 0.08);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
+  animation: shimmer 1.4s infinite var(--ease-out-soft);
 }
 
-/* WhatsApp-like doodle background */
+@keyframes glow {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(1.06); }
+}
+.glow { animation: glow 5s infinite var(--ease-out-soft); }
+
+/* Probability bars grow with transform, not width */
+.bar-fill {
+  transform-origin: left center;
+  transition: transform 1000ms var(--ease-out-soft);
+}
+
+/* WhatsApp-like dotted chat background */
 .chat-bg {
   background-color: var(--color-chat);
   background-image: radial-gradient(rgba(11, 37, 69, 0.06) 1px, transparent 1px);
-  background-size: 18px 18px;
+  background-size: 16px 16px;
+}
+
+/* Subtle dot grid for dark sections (pattern, not a gradient fill) */
+.grid-dark {
+  background-color: var(--color-navy);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal { transform: none; transition: opacity 300ms var(--ease-out-soft); }
+  .float, .glow, .dot, .pop, .skeleton::after { animation: none; }
+  .bar-fill { transition: none; }
 }

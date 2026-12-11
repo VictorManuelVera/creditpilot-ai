@@ -21,13 +21,11 @@ export function LogoIcon({ className = "h-10 w-10" }: { className?: string }) {
   );
 }
 
-export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
-  const icon = size === "lg" ? "h-14 w-14" : "h-9 w-9";
-  const text = size === "lg" ? "text-3xl" : "text-xl";
+export function Logo({ dark = false }: { dark?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <LogoIcon className={icon} />
-      <span className={`font-display font-bold tracking-tight text-navy ${text}`}>
+      <LogoIcon className={`h-8 w-8 ${dark ? "rounded-lg bg-white p-0.5" : ""}`} />
+      <span className={`heading-6 tracking-tight ${dark ? "text-white" : "text-navy"}`}>
         CreditPilot <span className="text-mint">AI</span>
       </span>
     </span>
