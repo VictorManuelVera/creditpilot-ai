@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-navy: #0b2545;
+  --color-navy-light: #13315c;
+  --color-mint: #2bc48a;
+  --color-mint-dark: #1fa271;
+  --color-paper: #f4f7f5;
+  --color-chat: #efeae2;
+  --color-bubble: #d9fdd3;
+  --font-display: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-navy);
+  font-family: var(--font-sans);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+}
+
+/* Typing dots used in the chat */
+@keyframes blink {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+.dot {
+  animation: blink 1.2s infinite ease-in-out;
+}
+.dot:nth-child(2) { animation-delay: 0.15s; }
+.dot:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pop {
+  animation: pop 0.25s ease-out;
+}
+
+/* WhatsApp-like doodle background */
+.chat-bg {
+  background-color: var(--color-chat);
+  background-image: radial-gradient(rgba(11, 37, 69, 0.06) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
