@@ -21,7 +21,9 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { AnalyzingSteps, ApplicationList, RankingBars, RulesList, type Attempt } from "@/components/AnalysisCards";
 import { checkRules, type RuleResult } from "@/lib/rules";
 import {
-  TERM_MONTHS,
+  TERM_OPTIONS,
+  paymentCapacity,
+  shortestWorkingTerm,
   monthlyInstallment,
   rankPlatforms,
   simulateDecision,
@@ -38,12 +40,12 @@ import type { TranslationKey } from "@/lib/translations";
 // Chat script: the questions are asked one by one, in this order.
 // ---------------------------------------------------------------------------
 type Step =
-  | "name" | "id" | "age" | "job" | "income" | "product" | "value" | "down"
+  | "name" | "id" | "age" | "job" | "income" | "expenses" | "product" | "value" | "down" | "term"
   | "credits" | "creditsCount" | "creditsPayment" | "overdue";
 type Phase = Step | "consent" | "analyzing" | "applying" | "done" | "declined";
 
 const STEPS: Step[] = [
-  "name", "id", "age", "job", "income", "product", "value", "down",
+  "name", "id", "age", "job", "income", "expenses", "product", "value", "down", "term",
   "credits", "creditsCount", "creditsPayment", "overdue",
 ];
 // These three are asked only when the customer has active credits
@@ -63,6 +65,8 @@ const QUESTION: Record<Step, TranslationKey> = {
   age: "bot.askAge",
   job: "bot.askJob",
   income: "bot.askIncome",
+  expenses: "bot.askExpenses",
+  term: "bot.askTerm",
   product: "bot.askProduct",
   value: "bot.askValue",
   down: "bot.askDown",
@@ -79,6 +83,7 @@ const CHOICES: Partial<Record<Step, { value: string; label: TranslationKey }[]>>
     { value: "independent", label: "opt.independent" },
     { value: "retired", label: "opt.retired" },
   ],
+  term: TERM_OPTIONS.map((m) => ({ value: String(m), label: `opt.term${m}` as TranslationKey })),
   product: [
     { value: "motorcycle", label: "opt.motorcycle" },
     { value: "appliance", label: "opt.appliance" },
@@ -97,10 +102,10 @@ const CHOICES: Partial<Record<Step, { value: string; label: TranslationKey }[]>>
 // order, so the presenter knows what to expect: likely approval, risky profile,
 // appliance for a retiree, and a profile that breaks the basic requirements.
 const SAMPLE_PROFILES: Profile[] = [
-  { name: "Valentina Ríos", idNumber: "1036987456", age: 29, jobType: "employee", income: 3_200_000, product: "motorcycle", productValue: 8_500_000, downPayment: 2_000_000, hasActiveCredits: false, activeCreditsCount: 0, activeCreditsPayment: 0, hasOverdueCredits: false },
-  { name: "Juan Camilo Ortiz", idNumber: "1152443210", age: 24, jobType: "independent", income: 2_100_000, product: "motorcycle", productValue: 11_900_000, downPayment: 1_300_000, hasActiveCredits: true, activeCreditsCount: 1, activeCreditsPayment: 180_000, hasOverdueCredits: false },
-  { name: "Gloria Arango", idNumber: "43215678", age: 63, jobType: "retired", income: 2_600_000, product: "appliance", productValue: 2_800_000, downPayment: 300_000, hasActiveCredits: false, activeCreditsCount: 0, activeCreditsPayment: 0, hasOverdueCredits: false },
-  { name: "Carlos Andrés Muñoz", idNumber: "79845120", age: 45, jobType: "independent", income: 1_800_000, product: "motorcycle", productValue: 14_500_000, downPayment: 0, hasActiveCredits: true, activeCreditsCount: 2, activeCreditsPayment: 420_000, hasOverdueCredits: true },
+  { name: "Valentina Ríos", idNumber: "1036987456", age: 29, jobType: "employee", income: 3_200_000, monthlyExpenses: 1_400_000, product: "motorcycle", productValue: 8_500_000, downPayment: 2_000_000, termMonths: 24, hasActiveCredits: false, activeCreditsCount: 0, activeCreditsPayment: 0, hasOverdueCredits: false },
+  { name: "Juan Camilo Ortiz", idNumber: "1152443210", age: 24, jobType: "independent", income: 2_100_000, monthlyExpenses: 1_100_000, product: "motorcycle", productValue: 11_900_000, downPayment: 1_300_000, termMonths: 32, hasActiveCredits: true, activeCreditsCount: 1, activeCreditsPayment: 180_000, hasOverdueCredits: false },
+  { name: "Gloria Arango", idNumber: "43215678", age: 63, jobType: "retired", income: 2_600_000, monthlyExpenses: 1_200_000, product: "appliance", productValue: 2_800_000, downPayment: 0, termMonths: 12, hasActiveCredits: false, activeCreditsCount: 0, activeCreditsPayment: 0, hasOverdueCredits: false },
+  { name: "Carlos Andrés Muñoz", idNumber: "79845120", age: 45, jobType: "independent", income: 1_800_000, monthlyExpenses: 1_250_000, product: "motorcycle", productValue: 14_500_000, downPayment: 0, termMonths: 24, hasActiveCredits: true, activeCreditsCount: 2, activeCreditsPayment: 420_000, hasOverdueCredits: true },
 ];
 
 // ---------------------------------------------------------------------------
@@ -214,6 +219,16 @@ export default function DemoPage() {
         if (!(income > 0)) return { error: "err.money" };
         return { patch: { income } };
       }
+      case "expenses": {
+        const monthlyExpenses = parseMoney(text);
+        if (Number.isNaN(monthlyExpenses)) return { error: "err.money" };
+        return { patch: { monthlyExpenses } };
+      }
+      case "term": {
+        const termMonths = Number(text);
+        if (!TERM_OPTIONS.includes(termMonths)) return { error: "err.choice" };
+        return { patch: { termMonths } };
+      }
       case "product":
         if (!["motorcycle", "appliance"].includes(text)) return { error: "err.choice" };
         return { patch: { product: text as Product } };
@@ -296,6 +311,8 @@ export default function DemoPage() {
       age: { from: "user", kind: "text", text: String(p.age) },
       job: { from: "user", kind: "choice", key: `opt.${p.jobType}` as TranslationKey },
       income: { from: "user", kind: "text", text: formatCOP(p.income) },
+      expenses: { from: "user", kind: "text", text: formatCOP(p.monthlyExpenses) },
+      term: { from: "user", kind: "choice", key: `opt.term${p.termMonths}` as TranslationKey },
       product: { from: "user", kind: "choice", key: `opt.${p.product}` as TranslationKey },
       value: { from: "user", kind: "text", text: formatCOP(p.productValue) },
       down: { from: "user", kind: "text", text: formatCOP(p.downPayment) },
@@ -362,6 +379,33 @@ export default function DemoPage() {
           time: formatSeconds(timeSeconds),
         },
       });
+      // Explain how much down payment is needed and which term would work
+      if (failed.some((r) => r.id === "downPayment") && runRef.current === run) {
+        const cap = paymentCapacity(p);
+        const suggested = shortestWorkingTerm(p);
+        await botSay(
+          run,
+          suggested
+            ? {
+                from: "bot",
+                kind: "text",
+                key: "bot.downAdvice",
+                params: { maxInstallment: formatCOP(cap.maxInstallment), months: p.termMonths, minDown: formatCOP(cap.minDownPayment), suggested },
+              }
+            : {
+                from: "bot",
+                kind: "text",
+                key: "bot.downAdviceNoTerm",
+                params: {
+                  maxInstallment: formatCOP(cap.maxInstallment),
+                  months: p.termMonths,
+                  minDown: formatCOP(cap.minDownPayment),
+                  minDown64: formatCOP(paymentCapacity(p, 64).minDownPayment),
+                },
+              },
+          900
+        );
+      }
       saveDemoApplication({
         id: `d${Date.now()}`,
         date: new Date().toISOString(),
@@ -421,7 +465,7 @@ export default function DemoPage() {
           name: firstName,
           platform: approvedBy,
           installment: formatCOP(monthlyInstallment(p)),
-          months: TERM_MONTHS,
+          months: p.termMonths,
           time: formatSeconds(timeSeconds),
         },
       });
@@ -532,9 +576,11 @@ export default function DemoPage() {
     { label: "field.age", value: profile.age?.toString() },
     { label: "field.job", value: profile.jobType && t(`opt.${profile.jobType}` as TranslationKey) },
     { label: "field.income", value: profile.income !== undefined ? formatCOP(profile.income) : undefined },
+    { label: "field.expenses", value: profile.monthlyExpenses !== undefined ? formatCOP(profile.monthlyExpenses) : undefined },
     { label: "field.product", value: profile.product && t(`opt.${profile.product}` as TranslationKey) },
     { label: "field.value", value: profile.productValue !== undefined ? formatCOP(profile.productValue) : undefined },
     { label: "field.down", value: profile.downPayment !== undefined ? formatCOP(profile.downPayment) : undefined },
+    { label: "field.term", value: profile.termMonths !== undefined ? t(`opt.term${profile.termMonths}` as TranslationKey) : undefined },
     { label: "field.credits", value: profile.hasActiveCredits === undefined ? undefined : t(profile.hasActiveCredits ? "opt.yes" : "opt.no") },
     ...(profile.hasActiveCredits
       ? ([
@@ -720,8 +766,20 @@ export default function DemoPage() {
                   <div>
                     <dt className="caption-4 uppercase tracking-wide text-white/40">{t("panel.installment")}</dt>
                     <dd className="title-3 text-mint">
-                      {formatCOP(monthlyInstallment(profile as Profile))} × {TERM_MONTHS}
+                      {formatCOP(monthlyInstallment(profile as Profile))} × {profile.termMonths}
                     </dd>
+                  </div>
+                )}
+                {complete && (
+                  <div>
+                    <dt className="caption-4 uppercase tracking-wide text-white/40">{t("field.maxInstallment")}</dt>
+                    <dd className="title-3 text-mint">{formatCOP(paymentCapacity(profile as Profile).maxInstallment)}</dd>
+                  </div>
+                )}
+                {complete && (
+                  <div>
+                    <dt className="caption-4 uppercase tracking-wide text-white/40">{t("field.minDown")}</dt>
+                    <dd className="title-3 text-mint">{formatCOP(paymentCapacity(profile as Profile).minDownPayment)}</dd>
                   </div>
                 )}
               </dl>
