@@ -9,9 +9,9 @@ CreditPilot AI es una **demo simulada** para presentar en clase. Muestra cómo u
 ## ¿Qué hace la demo?
 
 1. **Inicio (`/`)**: presenta el problema, la solución, 3 beneficios y los botones *Try the demo* y *Dealer dashboard*.
-2. **Demo del chat (`/demo`)**: un chat con forma de celular que imita WhatsApp. El asistente pide los datos uno por uno (nombre, cédula, edad, tipo de trabajo, ingreso mensual en COP, producto, valor, cuota inicial y créditos activos) y valida cada respuesta antes de seguir. Si la persona tiene créditos activos, también pregunta cuántos son, cuánto paga al mes por ellos y si alguno está en mora. El botón **Fill with sample data** llena la conversación en segundos y va rotando 4 perfiles en este orden: aprobación probable (Valentina), perfil de riesgo (Juan Camilo), pensionada con electrodoméstico (Gloria) y un perfil que **no cumple los requisitos** (Carlos Andrés), útil para mostrar un rechazo.
+2. **Demo del chat (`/demo`)**: un chat con forma de celular que imita WhatsApp. El asistente pide los datos uno por uno (nombre, cédula, edad, tipo de trabajo, ingreso mensual en COP, gastos mensuales, producto, valor, cuota inicial, plazo en cuotas (3, 6, 12, 18, 24, 32, 48 o 64) y créditos activos) y valida cada respuesta antes de seguir. Si la persona tiene créditos activos, también pregunta cuántos son, cuánto paga al mes por ellos y si alguno está en mora. El botón **Fill with sample data** llena la conversación en segundos y va rotando 4 perfiles en este orden: aprobación probable (Valentina), perfil de riesgo (Juan Camilo), pensionada con electrodoméstico sin cuota inicial (Gloria) y un perfil que **no cumple los requisitos** (Carlos Andrés), útil para mostrar un rechazo.
 3. **Autorización de datos**: antes del análisis pide aceptar el tratamiento de datos y la consulta en centrales de riesgo (Ley 1581 de 2012 y Ley 1266 de 2008) con los botones *Accept* / *Decline*.
-4. **Requisitos básicos**: después de la animación de análisis revisa 5 reglas que aplican a las 6 plataformas. Si alguna falla, rechaza el crédito sin consultar a ninguna plataforma, explica el motivo en el chat y lo guarda en el panel.
+4. **Requisitos básicos**: después de la animación de análisis revisa 5 reglas que aplican a las 6 plataformas. Si alguna falla, rechaza el crédito sin consultar a ninguna plataforma, explica el motivo en el chat y lo guarda en el panel. Si el problema es la cuota inicial, dice cuánta necesita y sugiere el plazo más corto con el que le alcanza.
 5. **Análisis de IA (simulado)**: muestra la animación *AI analyzing profile...* y un ranking de 6 plataformas (Progreser, Galgo, Sistecrédito, Brilla, Banco de Bogotá, ADI) con su probabilidad de aprobación en barras.
 6. **Solicitud de una en una**: consulta plataforma por plataforma, empezando por la de mayor probabilidad (*Checking... → Rejected / Approved*), y se detiene en la primera aprobación. El resultado es aleatorio según la probabilidad. Al final muestra el tiempo total y explica por qué consultar de una en una protege el puntaje de crédito.
 7. **Panel del concesionario (`/dashboard`)**: tabla con 8 solicitudes de ejemplo más las creadas en la demo, tarjetas con aprobación promedio, tiempo promedio y número de solicitudes, y un botón para borrar los datos de la demo.
@@ -60,32 +60,44 @@ npm start
 
 No hace falta configurar variables de entorno.
 
+## Capacidad de pago y cuota inicial
+
+La cuota inicial **no es obligatoria**: solo se pide cuando el ingreso no alcanza para financiar todo el valor. El cálculo está en `paymentCapacity` de [`lib/scoring.ts`](lib/scoring.ts):
+
+1. **Disponible** = ingreso − gastos mensuales − cuotas de créditos actuales.
+2. **Cuota máxima** = el menor entre el 70% del disponible y (50% del ingreso − cuotas de créditos actuales).
+3. **Monto financiable** = lo que se puede pagar con la cuota máxima en el plazo elegido, con una tasa simulada de 2,8% mensual y cuota fija (amortización francesa): `cuotaMax × (1 − 1,028^−n) / 0,028`.
+4. **Cuota inicial mínima** = valor del producto − monto financiable (si da negativo, es 0). Se redondea hacia arriba a $10.000.
+
+La cuota mensual del crédito también usa cuota fija: `(valor − cuota inicial) × 0,028 / (1 − 1,028^−n)`.
+
+Ejemplo: ingreso $2.100.000, gastos $1.100.000 y una cuota de crédito de $180.000 dan un disponible de $820.000 y una cuota máxima de $574.000. Para una moto de $11.900.000 a 12 meses la cuota inicial mínima es $6.120.000; a 32 meses es $0.
+
 ## Requisitos básicos (rechazo para todas las plataformas)
 
 Están en [`lib/rules.ts`](lib/rules.ts). Si el perfil no cumple alguno, el crédito se rechaza de inmediato y **no se envía ninguna solicitud**, así que el puntaje de crédito no se afecta:
 
-| Regla | Límite |
+| Regla | Condición |
 |---|---|
-| Capacidad de pago: (cuota nueva + cuotas de créditos actuales) / ingreso | máximo 50% |
-| Cuota inicial / valor del producto | mínimo 10% para motos, 0% para electrodomésticos |
-| Edad | máximo 70 años |
-| Número de créditos activos | máximo 3 |
-| Créditos en mora | ninguno |
+| Capacidad de pago | Le debe quedar dinero después de gastos y cuotas actuales |
+| Cuota inicial | Debe ser al menos la cuota inicial mínima calculada arriba |
+| Edad | Máximo 70 años |
+| Número de créditos activos | Máximo 3 |
+| Créditos en mora | Ninguno |
 
-Para hacer la demo más estricta o más flexible basta con cambiar los valores de `LIMITS`.
+Para hacer la demo más estricta o más flexible, cambia `LIMITS` en `lib/rules.ts` o `MONTHLY_RATE`, `MAX_SHARE_OF_AVAILABLE` y `MAX_DEBT_TO_INCOME` en `lib/scoring.ts`.
 
 ## Cómo se calcula la probabilidad
 
 Si el perfil cumple los requisitos, la fórmula de [`lib/scoring.ts`](lib/scoring.ts) estima la probabilidad en cada plataforma. Es simple a propósito:
 
-1. **Cuota mensual estimada** con interés plano: `(valor − cuota inicial) × (1 + 1,9% × 24) / 24`.
-2. **Cinco factores** de 0 a 1:
-   - Deudas frente a ingreso: (cuota nueva + cuotas de créditos actuales) / ingreso. Si es ≤ 15% vale 1; si es ≥ 50% vale 0.
+1. **Cinco factores** de 0 a 1:
+   - Cuota frente a capacidad: cuota mensual / cuota máxima. Si es ≤ 50% vale 1; si llega al 100% vale 0.
    - Tipo de trabajo: empleado 1, pensionado 0,8, independiente 0,55.
    - Edad: 18–21 → 0,6; 22–60 → 1; 61–70 → 0,7; 71+ → 0,4.
    - Cuota inicial: 30% o más del valor vale 1.
    - Créditos activos: ninguno 1; uno 0,7; dos 0,5; tres 0,3.
-3. **Cada plataforma** tiene sus propios pesos para esos factores, una preferencia por producto (moto o electrodoméstico) y una exigencia:
+2. **Cada plataforma** tiene sus propios pesos para esos factores, una preferencia por producto (moto o electrodoméstico) y una exigencia:
    `probabilidad = (5 + 90 × puntaje) × preferencia − exigencia`, limitada entre 3% y 97%.
 
 Por eso perfiles distintos producen rankings distintos. Para cambiar el comportamiento basta con editar los pesos de `PLATFORMS`.
