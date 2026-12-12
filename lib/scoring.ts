@@ -1,19 +1,24 @@
 // ---------------------------------------------------------------------------
 // Approval probability formula (SIMULATED — for the class demo only).
 //
-// 1. We estimate the monthly installment with a simple flat interest:
+// 1. Monthly installment with French amortization (fixed installment):
 //      financed    = product value - down payment
-//      installment = financed * (1 + MONTHLY_RATE * TERM_MONTHS) / TERM_MONTHS
+//      r           = MONTHLY_RATE (2.8% per month, simulated)
+//      n           = term chosen by the customer (3 to 64 months)
+//      installment = financed × r / (1 − (1 + r)^−n)
 //
-// 2. We turn the profile into 5 factors, each between 0 (bad) and 1 (good):
-//      affordability : (installment + current credit payments) / income
-//                      (<= 15% → 1, >= 50% → 0)
+// 2. Payment capacity (see paymentCapacity below):
+//      available      = income − monthly expenses − current credit payments
+//      maxInstallment = min(70% of available, 50% of income − current credit payments)
+//
+// 3. We turn the profile into 5 factors, each between 0 (bad) and 1 (good):
+//      affordability : installment / maxInstallment  (<= 50% → 1, 100% → 0)
 //      job           : employee 1.0, retired 0.8, independent 0.55
 //      age           : 18-21 → 0.6, 22-60 → 1.0, 61-70 → 0.7, 71+ → 0.4
 //      downPayment   : down payment / value  (30% or more → 1)
 //      credits       : 0 active credits → 1, 1 → 0.7, 2 → 0.5, 3 → 0.3
 //
-// 3. Each platform has its own weights (they add up to 1), a product fit and
+// 4. Each platform has its own weights (they add up to 1), a product fit and
 //    a strictness penalty:
 //      score       = Σ weight × factor                      (0 … 1)
 //      probability = (5 + 90 × score) × productFit − strictness
@@ -38,6 +43,8 @@ export type Profile = {
   product: Product;
   productValue: number;
   downPayment: number;
+  monthlyExpenses: number; // rent, food, utilities, transport…
+  termMonths: number; // number of monthly installments chosen
   hasActiveCredits: boolean;
   activeCreditsCount: number; // 0 when hasActiveCredits is false
   activeCreditsPayment: number; // total monthly payment of current credits, in COP
@@ -59,8 +66,12 @@ type Platform = {
   strictness: number; // percentage points subtracted
 };
 
-export const MONTHLY_RATE = 0.019; // 1.9% flat per month (simulated)
-export const TERM_MONTHS = 24;
+export const MONTHLY_RATE = 0.028; // 2.8% per month (simulated)
+export const TERM_OPTIONS = [3, 6, 12, 18, 24, 32, 48, 64];
+/** Share of the money left after expenses and debts that can go to the new installment */
+export const MAX_SHARE_OF_AVAILABLE = 0.7;
+/** Max share of income for all credit installments together (new + current) */
+export const MAX_DEBT_TO_INCOME = 0.5;
 
 export const PLATFORMS: Platform[] = [
   {
@@ -103,20 +114,53 @@ export const PLATFORMS: Platform[] = [
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-export function monthlyInstallment(profile: Profile): number {
-  const financed = Math.max(0, profile.productValue - profile.downPayment);
-  return Math.round((financed * (1 + MONTHLY_RATE * TERM_MONTHS)) / TERM_MONTHS);
+/** Fixed monthly installment for an amount over n months (French amortization). */
+export function installmentFor(amount: number, months: number): number {
+  if (amount <= 0) return 0;
+  const r = MONTHLY_RATE;
+  return Math.round((amount * r) / (1 - Math.pow(1 + r, -months)));
 }
 
-/** Share of the monthly income that goes to debt: new installment + current credits. */
-export function debtToIncome(profile: Profile): number {
-  if (profile.income <= 0) return 1;
-  return (monthlyInstallment(profile) + profile.activeCreditsPayment) / profile.income;
+/** Largest amount that can be financed with a given monthly installment over n months. */
+export function financeableAmount(installment: number, months: number): number {
+  if (installment <= 0) return 0;
+  const r = MONTHLY_RATE;
+  return Math.round((installment * (1 - Math.pow(1 + r, -months))) / r);
+}
+
+export function monthlyInstallment(profile: Profile): number {
+  return installmentFor(profile.productValue - profile.downPayment, profile.termMonths);
+}
+
+export type Capacity = {
+  available: number; // income − expenses − current credit payments
+  maxInstallment: number; // biggest new installment the customer can afford
+  maxFinanced: number; // biggest loan for the chosen term
+  minDownPayment: number; // down payment needed so the loan fits
+};
+
+/** How much the customer can pay, and the down payment needed for the chosen term. */
+export function paymentCapacity(profile: Profile, months = profile.termMonths): Capacity {
+  const available = profile.income - profile.monthlyExpenses - profile.activeCreditsPayment;
+  const maxInstallment = Math.max(
+    0,
+    Math.min(MAX_SHARE_OF_AVAILABLE * available, MAX_DEBT_TO_INCOME * profile.income - profile.activeCreditsPayment)
+  );
+  const maxFinanced = financeableAmount(maxInstallment, months);
+  // Round up to the next $10.000 so the suggested amount is easy to read
+  const minDownPayment = Math.max(0, Math.ceil((profile.productValue - maxFinanced) / 10_000) * 10_000);
+  return { available, maxInstallment: Math.round(maxInstallment), maxFinanced, minDownPayment };
+}
+
+/** Shortest term that works with the down payment the customer offered, or null. */
+export function shortestWorkingTerm(profile: Profile): number | null {
+  return TERM_OPTIONS.find((m) => paymentCapacity(profile, m).minDownPayment <= profile.downPayment) ?? null;
 }
 
 export function computeFactors(profile: Profile): Factors {
-  const ratio = debtToIncome(profile);
-  const affordability = clamp((0.5 - ratio) / (0.5 - 0.15), 0, 1);
+  const { maxInstallment } = paymentCapacity(profile);
+  const ratio = maxInstallment > 0 ? monthlyInstallment(profile) / maxInstallment : 2;
+  const affordability = clamp((1 - ratio) / 0.5, 0, 1);
 
   const job = { employee: 1, retired: 0.8, independent: 0.55 }[profile.jobType];
 
